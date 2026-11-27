@@ -3,7 +3,7 @@
 Status: design record for `peasant-labs/polyrepo#71`, with child issues
 `peasant-labs/peasant#890` (Milestone A) and `peasant-labs/peasant#891`
 (Milestone B). The rulings below are settled and bind
-`peasant-labs/peasant#951` (store, CLI and migration V82) and
+`peasant-labs/peasant#951` (store, CLI and migration V83) and
 `peasant-labs/schema#219` (Local API contract).
 
 ## Requester rulings (2026-11-18)
@@ -26,6 +26,21 @@ evidence (decision 4), reuse is strict (decision 4), the log is newest first and
 read N+1 (decision 4 and Storage), the owner file carries integer milliseconds
 and refuses a mismatch (decision 7), and a later unlink is an additive
 termination table (decision 3).
+
+## Requester rulings (2026-11-20)
+
+The requester settled the round 3 questions on 2026-11-20. These rulings apply
+to this record, `peasant-labs/schema#219` and `peasant-labs/peasant#951`.
+
+| Topic | Requester's words | Applied here |
+|---|---|---|
+| What decides "newest" | "Decision 1: position everywhere." | Write order (`rowid`) is the only order key: the log read, its pages, the cursor and the strict-reuse check. `claimedAt` is display data and never orders a read. |
+| What the counts mean | "Decision 2: agreed with your recommendation." The recommendation was `unclaimed`, `mine` and `others` beside `total`. | `ownership.{sessions,annotations}` reports all four, and `total = unclaimed + mine + others`. Signed out, `mine` is 0. |
+| Does a claim answer the prompt? | "Decision 3: yes." | A successful explicit claim records `completed` for the local owner plus account scope and replaces an earlier decline. |
+
+The requester also asked whether `claimedAt` was not stored in UTC-0 time. It is
+stored in UTC as Unix milliseconds. The risk the ruling removes is a clock that
+steps backwards, not a time-zone conversion.
 
 ## Authority and scope
 
@@ -54,11 +69,13 @@ permission to keep the older text.
 |---|---|---|
 | Which artifacts may an automatic claim cover? | Only artifacts first stored by this harvest: a session with no database row and no saved pair before the run, or a newly created annotation. Sessions first stored while active are included. Forced or web re-processing, `harvest index --all` and rebuilds wait for an explicit claim. | Decision 4; named cases |
 | When does an automatic claim reuse an entry? | Only when the newest entry of the log, by insertion order, is this account's `automatic` entry. Otherwise it appends. Explicit claims always append. | Decision 4 |
-| How is the claim log read? | Newest first (`claimed_at DESC, rowid DESC`), N+1 rows to detect older entries, at most 100 returned, with an older cursor. | Decision 4; Web |
+| How is the claim log read? | Newest first by write order (`rowid DESC`), N+1 rows to detect older entries, at most 100 returned, with an older cursor. An unknown or foreign cursor is 400. | Decision 4; Web |
+| What do the ownership counts mean? | `total`, `unclaimed` (no pointer), `mine` (pointer to the selected account's entry) and `others` (pointer to another account's entry), with `total = unclaimed + mine + others`; signed out, `mine` is 0. `alreadyClaimed` counts requested artifacts that already named the selected account. | Decision 4; Web |
 | What does unlinking mean? | This step ships no unlink. Reassignment is all-or-nothing; the log proves which accounts claimed and when, not what each entry covered. A later unlink is an additive termination table. | Decision 3 |
 | Where does owner permanence live? | In `local-owner.json` beside the store, created or adopted on the first writable open of a current-schema store and at the end of an upgrade; never on a read-only open. Adopted on rebuild. The claim log does not survive a rebuild. | Decision 7 |
+| Does a claim answer the prompt? | Yes. A successful explicit claim, CLI or web, records `completed` for the local owner plus account scope and replaces an earlier decline. | Decision 6 |
 | What does the web need? | Three local routes with fixed controls, request bodies, prompt states, entry/result fields, error statuses, a newest-first 100-entry read bound with an older cursor, and strict automatic-entry reuse. | Web |
-| What does V82 do to the parent-state trigger? | Drops and recreates `sessions_parent_state_au` with `owner_claim_id`, at a per-row cost. | Storage |
+| What does V83 do to the parent-state trigger? | Drops and recreates `sessions_parent_state_au` with `owner_claim_id`, at a per-row cost. | Storage |
 | What keys the prompt decision? | Local owner id plus the normalized account scope. | Decision 6 |
 | What is the authority and the named-case set? | `peasant-labs/polyrepo#71` and its child issues; the named-case list and its required proofs. | Authority; named cases |
 | What is the merge order? | This record settles first and is safe alone; the two implementation PRs wait and stay draft. | Merge dependencies |
@@ -148,7 +165,7 @@ each claim covered.
 - `claim --all` and the web claim-all control are explicit reassignments. They
   are documented and labelled as such. They do not delete history.
 - Recovering a single person's rows after a shared-machine reassignment requires
-  a later additive coverage table or termination record. Neither is in V82.
+  a later additive coverage table or termination record. Neither is in V83.
 - Lost or revoked Village access grants nothing. The claim remains evidence
   only.
 
@@ -164,8 +181,11 @@ entry it terminates and leaves the log and its CHECK constraint untouched.
 ### 4. Claim time vs ingest time; automatic claims are first-stored-only
 
 The current pointer is authoritative for ownership. The log is ordered newest
-first: `claimed_at DESC, rowid DESC`. `claimed_at` is a millisecond wall-clock
-time and each entry has a stable id.
+first by write order: `rowid DESC`. `rowid` is assigned when the entry is stored
+and never changes; the log is append-only and entries are never deleted, so
+write order is stable. `claimed_at` is a millisecond wall-clock time and display
+data only. It never orders a read, and a clock that steps backwards does not
+reorder the log.
 
 - A manual claim records the wall-clock claim time.
 - An automatic claim covers only artifacts this harvest stored for the first
@@ -190,8 +210,9 @@ time and each entry has a stable id.
   Those rows stay unclaimed until the sign-in prompt or an explicit
   `peasant user claim`.
 - Strict reuse: an automatic claim reuses a claim entry only when the newest
-  entry of the whole log for this local owner, by insertion order, is this
-  account's `automatic` entry. Otherwise it appends a new `automatic` entry.
+  entry of the whole log for this local owner, by write order (the greatest
+  `rowid`), is this account's `automatic` entry. Otherwise it appends a new
+  `automatic` entry.
   Explicit claims (`manual` and `sign_in_prompt`) always append, including when
   they move nothing and on an empty store. A claim that finds nothing still
   records its decision and returns its `claimId`. The requester ruled on
@@ -216,23 +237,37 @@ time and each entry has a stable id.
 
 The requester ruled on 2026-11-18: "newest first, with an 'older' cursor. want
 this to be performant too: similar to optimizations we made to improve migration
-performance."
+performance." The requester settled the order key on 2026-11-20: "Decision 1:
+position everywhere."
 
-- The order is newest first: `claimed_at DESC, rowid DESC`.
+- Write order is the only order key. The log, its pages, the cursor and the
+  strict-reuse check all use `rowid`. `claimedAt` is shown, never sorted on; a
+  later write with an earlier clock reading still appears first.
 - The page read is
-  `WHERE local_owner_id = ? [AND (claimed_at, rowid) < (?, ?)]
-  ORDER BY claimed_at DESC, rowid DESC LIMIT 101`. It returns at most 100
-  entries.
+  `WHERE local_owner_id = ? [AND rowid < ?] ORDER BY rowid DESC LIMIT 101`.
+  It returns at most 100 entries.
 - A cursor (`before` on the wire, `nextBefore` in a status) resolves to its
-  row's `(claimed_at, rowid)` pair.
+  `rowid` for this local owner. A cursor that is unknown, or that resolves to
+  another local owner, is a 400 on `GET /api/v1/local-owner`; it is never
+  silently ignored.
 - `nextBefore` is the last returned entry's id, present exactly when a 101st
   row exists. It is absent when fewer than 100 entries are returned.
 - `totalClaims` counts the whole log and decides nothing; in particular it does
   not decide whether a cursor is present.
-- The page read uses `owner_claims(local_owner_id, claimed_at)`. The reuse
-  lookup uses `owner_claims(local_owner_id, village_url, user_id, claimed_at)`.
-  Neither may take a temporary B-tree sort; a query-plan assertion runs both and
-  fails on `USE TEMP B-TREE`.
+- Strict reuse reads the newest entry of the whole log for this local owner with
+  `SELECT ... FROM owner_claims WHERE local_owner_id = ?
+  ORDER BY rowid DESC LIMIT 1`. It reuses only when that newest entry is this
+  account's `automatic` entry; otherwise it appends.
+- `owner_claims` has no secondary index. One owner per store makes every read a
+  reverse row-order scan that stops at its limit: the page read and the older
+  page stop at 101 rows, and the reuse check needs only the newest row. V83
+  drops the earlier `idx_owner_claims_owner_order` and
+  `idx_owner_claims_scope_order` indexes before it ships.
+- The page read, the older page and the reuse check may take no temporary
+  B-tree sort. A query-plan assertion runs all three and fails on
+  `USE TEMP B-TREE`.
+- A non-increasing `claimedAt` is not an error. The log records what the clock
+  said; ordering does not depend on it.
 
 ### 5. Account scope
 
@@ -259,11 +294,18 @@ The server computes a typed prompt state:
 | `not_applicable` | no Village account is selected. |
 | `due` | signed in, with no decision for this local owner plus account scope. |
 | `declined` | the person chose "not now". |
-| `completed` | a claim decision was completed. |
+| `completed` | a claim decision was completed, by the prompt or by an explicit claim. |
 
 `LocalOwnerClaimPrompt` carries `state`, the account scope when signed in, and
 `decidedAt` when settled. The client renders the state; it does not re-derive
 whether the prompt is due.
+
+A successful explicit claim records `completed` for the local owner plus account
+scope. That covers CLI `peasant user claim` in its default and `--all` forms and
+the web claim control, and it uses the same state write as a prompt answer. It
+replaces an earlier `declined`: `user show` then reports `completed`, and a
+later sign-in does not prompt. The requester ruled on 2026-11-20: "Decision 3:
+yes."
 
 A decline is not a claim. It records only that the prompt was dismissed for one
 local owner plus account scope, so the product does not nag. It lives in runtime
@@ -324,14 +366,16 @@ A corrupt or unreadable `local-owner.json` is an error that names the path; the
 store does not silently mint a second owner. Deleting both the file and the
 store is the documented way to start a new owner.
 
-Tests: `owner-created-after-upgrade-from-v81`, `read-only-open-creates-no-owner`,
-`owner-file-mismatch-refused`.
+Tests: `TestOwnerCreatedAfterUpgradeFromV81`,
+`TestReadOnlyOpenCreatesNoOwner`, `TestOwnerFileMismatchRefused`.
 
 ## Storage
 
-Migration V82 is the next slot in the live source. `develop` already ships
-V79–V81, so V82 is selected and the index change is folded in before it ships.
-The number is always selected from live source at implementation time. It adds:
+Migration V83 is the next slot. `develop` already shipped V82
+(`session_generations.mapping_set_id`, v0.23.0), so the local-owner migration is
+renumbered to V83 and the claim-order change is folded in before it ships.
+Migration 82 itself stays unchanged. The number is always selected from live
+source at implementation time. V83 adds:
 
 ```sql
 CREATE TABLE local_owner (
@@ -386,12 +430,6 @@ BEFORE DELETE ON local_owner BEGIN
     SELECT RAISE(ABORT, 'local_owner is permanent; never delete the owner');
 END;
 
-CREATE INDEX idx_owner_claims_owner_order
-    ON owner_claims(local_owner_id, claimed_at);
-
-CREATE INDEX idx_owner_claims_scope_order
-    ON owner_claims(local_owner_id, village_url, user_id, claimed_at);
-
 ALTER TABLE sessions ADD COLUMN owner_claim_id TEXT;
 ALTER TABLE annotations ADD COLUMN owner_claim_id TEXT;
 
@@ -399,15 +437,16 @@ CREATE INDEX idx_sessions_owner_claim ON sessions(owner_claim_id);
 CREATE INDEX idx_annotations_owner_claim ON annotations(owner_claim_id);
 ```
 
-The owner-order index leaves the `rowid` tie-break implicit:
-`ORDER BY claimed_at DESC, rowid DESC` is newest-first insertion order, not
-random-id order. The page read uses that index; the strict-reuse lookup uses the
-scope-order index. Both are asserted plan-stable: neither may show a temporary
-B-tree sort. The index change is folded into V82 before it ships.
+`owner_claims` carries no secondary index. Write order is the only order key,
+and the log read, the older page and the strict-reuse check all walk `rowid`
+backwards and stop at their limit. With one owner per store, an index would add
+write cost and state without changing a plan. A query-plan assertion runs the
+page read, the older page and the reuse check, and fails on `USE TEMP B-TREE`.
+The claim-order change is folded into V83 before it ships.
 
 ### Parent-state trigger redefinition
 
-V82 adds `sessions.owner_claim_id`, so the exhaustive parent-state trigger is
+V83 adds `sessions.owner_claim_id`, so the exhaustive parent-state trigger is
 dropped and recreated with that column in its `UPDATE OF` list:
 
 ```sql
@@ -442,7 +481,7 @@ table rewrite. The migration carries the full V73 body; only the changed
 `UPDATE OF` list is shown here.
 
 The next migration number is selected from live source at implementation time;
-at the time of writing it is V82. The migration is forward-only and immutable
+at the time of writing it is V83. The migration is forward-only and immutable
 once shipped. `baseline_schema.sql` is regenerated from the migration chain.
 
 ## CLI
@@ -452,12 +491,13 @@ peasant user show [--json]
 peasant user claim [--all] [--json]
 ```
 
-`user show` reports the local owner id, the claim log newest first, ownership
-counts, and prompt state. It needs no Village login and makes no network call.
-`user claim` requires a valid saved Village credential. No flag claims only
-unclaimed artifacts; `--all` reassigns every local session and annotation. Both
-append, always; neither rewrites history. `--all` requires `--yes` on a
-terminal; a non-terminal `--all` does not require `--yes`.
+`user show` reports the local owner id, the claim log newest by write order,
+the ownership counts, and prompt state. It needs no Village login and makes no
+network call. `user claim` requires a valid saved Village credential. No flag
+claims only unclaimed artifacts; `--all` reassigns every local session and
+annotation. Both append, always; neither rewrites history. Both record prompt
+`completed` for the selected account, replacing an earlier decline. `--all`
+requires `--yes` on a terminal; a non-terminal `--all` does not require `--yes`.
 
 An empty store answers "there is nothing to claim yet" rather than claiming
 nothing silently. The message can stay: the entry is still appended, it records
@@ -497,8 +537,8 @@ POST /api/v1/local-owner/decline    -> LocalOwnerStatus
 
 | control | request | effect |
 |---|---|---|
-| Claim unclaimed | `POST /api/v1/local-owner/claim`, body `{"all":false}` | Claims only rows whose pointer is `NULL`. Appends a `manual` claim entry. This is the default. |
-| Claim all of this to me | `POST /api/v1/local-owner/claim`, body `{"all":true}` | Explicit reassignment of every local session and annotation. Appends a `manual` claim entry. The control must say that it reassigns existing claims. |
+| Claim unclaimed | `POST /api/v1/local-owner/claim`, body `{"all":false}` | Claims only rows whose pointer is `NULL`. Appends a `manual` claim entry and records prompt `completed` for the selected account. This is the default. |
+| Claim all of this to me | `POST /api/v1/local-owner/claim`, body `{"all":true}` | Explicit reassignment of every local session and annotation. Appends a `manual` claim entry and records prompt `completed` for the selected account. The control must say that it reassigns existing claims. |
 | Not now | `POST /api/v1/local-owner/decline` | Records `declined` for this local owner plus account scope. Appends no claim entry. |
 | Settings replay | either claim control | Stays available after decline or completion; sends the same request. |
 
@@ -514,7 +554,7 @@ artifact.
 | `not_applicable` | no Village account is selected. |
 | `due` | signed in, with no decision for this local owner plus account scope. |
 | `declined` | the person chose "not now". |
-| `completed` | a claim decision was completed. |
+| `completed` | a claim decision was completed, by the prompt or by an explicit claim. |
 
 ### Wire shapes
 
@@ -531,40 +571,51 @@ LocalClaimEntry {
 
 LocalOwnerStatus {
   owner,
-  claims,                      // at most 100, newest first (claimedAt DESC, rowid DESC)
+  claims,                      // at most 100, newest first by write order (rowid DESC)
   totalClaims,                 // whole-log count; decides nothing
   nextBefore?,                 // last returned id, exactly when older entries exist
   prompt,                      // LocalOwnerClaimPrompt
-  ownership: { sessions: {total, claimed, unclaimed},
-               annotations: {total, claimed, unclaimed} }
+  ownership: { sessions: {total, unclaimed, mine, others},
+               annotations: {total, unclaimed, mine, others} }
 }
 
 LocalOwnerClaimRequest { all bool }
-LocalOwnerClaimResult { status: LocalOwnerStatus, claimed, alreadyClaimed, claimId? }
+LocalOwnerClaimResult { status: LocalOwnerStatus, claimed, alreadyClaimed, claimId }
 LocalOwnerClaimPrompt { state, account?, decidedAt? }
 
 LocalArtifactIdentity {        // role-neutral; replaces LocalArtifactOwner
   kind: "local" | "village" | "foreign" | "unknown",
-  localOwnerId?, villageUrl?, villageUserId?, claimId?, username?
+  localOwnerId?, villageUrl?, userId?, claimId?, username?
 }
 ```
 
 Rules:
 
-- `kind: "village"` carries `claimId` and `villageUrl` plus `villageUserId`; the
-  account scope is never dropped.
+- `kind: "village"` carries `claimId`, `villageUrl` and `userId`; the account
+  scope is never dropped and `userId` uses the same spelling as the claim entry
+  and prompt account.
+- `kind: "foreign"` is a pulled row's owner from its manifest. It carries
+  `villageUrl` and `userId`, no `claimId` and no `localOwnerId`: a pulled row is
+  never claimed, and a foreign owner is not this directory's local owner.
 - `kind: "local"` carries `localOwnerId` only. `localOwnerId` is 1..64 bytes.
 - `kind: "unknown"` carries no identity. An empty `username` is rejected.
 - An absent `owner` means this server does not project owners.
   `{"kind":"unknown"}` means the server projects ownership but withholds the
   identity. Unknown is never a local fallback.
-- The claim order is newest first: `claimed_at DESC, rowid DESC`. A cursor
-  resolves to its row's `(claimed_at, rowid)`.
-- An automatic claim reuses an entry only when the newest entry of the log is
-  this account's `automatic` entry; otherwise it appends. Explicit claims always
-  append, including a claim that moves nothing and a claim on an empty store.
-  `source` and `claimedAt` belong to the entry that was appended, not to each
-  artifact.
+- The claim order is newest first by write order: `rowid DESC`. A cursor
+  resolves to its `rowid` for this local owner; an unknown or foreign cursor is
+  400.
+- An automatic claim reuses an entry only when the newest entry of the log, by
+  write order, is this account's `automatic` entry; otherwise it appends.
+  Explicit claims always append, including a claim that moves nothing and a
+  claim on an empty store. `source` and `claimedAt` belong to the entry that was
+  appended, not to each artifact.
+- `ownership.{sessions,annotations}` reports `total`, `unclaimed` (no
+  pointer), `mine` (pointer to an entry of the selected account) and `others`
+  (pointer to another account's entry), with `total = unclaimed + mine +
+  others`. Signed out, `mine` is 0. `alreadyClaimed` counts requested artifacts
+  that already named the selected account, under both default and `all`; it is
+  not a count of any non-null pointer.
 - `claims` is bounded to 100 entries. `nextBefore` is the last returned entry's
   id and is present exactly when an older entry exists: with 100 returned it is
   present when a 101st row exists; with fewer than 100 returned it is absent.
@@ -573,16 +624,19 @@ Rules:
   harvest; explicit claims can still grow it.
 - All three routes answer with the same `LocalOwnerStatus` shape. The claim
   route wraps it as `status` and adds `claimed`, `alreadyClaimed`, and
-  `claimId?`.
+  `claimId`. An explicit claim always appends, so `claimId` is always present.
 - `LocalAnnotationRow` embeds `AnnotationSummary`. Add the embedding to
   `expandedEmbeddedRequired`, regenerate the contract, and pin the nine summary
-  fields as required plus `owner` and `author` as optional non-null.
+  fields as required plus `owner` and `author` as optional non-null. The
+  flattening copies the embedded `AnnotationSummary` property schemas exactly,
+  so the only differences are the two new optional properties and the emitter
+  reports the `local-api` change as non-breaking.
 
 ### Statuses
 
 | route | statuses | meaning |
 |---|---|---|
-| `GET /api/v1/local-owner` | 200, 500 | 500 is a store or projection failure. |
+| `GET /api/v1/local-owner` | 200, 400, 500 | 400 is an unknown or foreign `before` cursor; 500 is a store or projection failure. |
 | `POST /api/v1/local-owner/claim` | 200, 400, 401, 500 | 400 is an invalid body or `all` value; 401 is no valid saved credential; 500 is a store failure. These routes never call Village. |
 | `POST /api/v1/local-owner/decline` | 200, 401, 500 | 401 is no signed-in account to key the scope; 500 is a store or state-file failure. |
 
@@ -591,17 +645,16 @@ result fields. No body repeats the HTTP status.
 
 ### Versions
 
-The number and pair are chosen from live source at implementation time. On
-2026-11-18 the current choice is **Local 0.39.0 / Types 0.52.0**, retiring
-0.38.0 / 0.51.0. `PeasantLocalAPIVersion = 0.39.0` is still free, while Types
-0.51.0 is already released on `develop` with different content, so the types
-version moves past it. `peasant-labs/schema#219` targets that pair and freezes
-0.38.0 / 0.51.0 in `retired_specs.yaml` with its pinned hashes; do not mutate a
-retired spec. Regenerate with `make schema`; never hand-merge generated files.
+Since schema `develop` #275, a content PR does not choose a spec version or add
+a numbered spec; the release PR picks the numbers. `peasant-labs/schema#219`
+therefore regenerates the working documents (`generated/*-next.*`) with
+`make schema`, adds no numbered spec and no `retired_specs.yaml` row for this
+change, and names the `local-api` and `types` surfaces in its title. The release
+PR chooses the version pair. This record names no version pair.
 
-The schema change is additive: a schema release, followed by consumer re-pins.
-Until the schema tag exists, consumers co-develop with a local `go.work` and
-never commit a `replace` directive.
+`schema-gen status` should show only `local-api` and `types` ahead. Never
+hand-merge generated files. Until the schema tag exists, consumers co-develop
+with a local `go.work` and never commit a `replace` directive.
 
 ## Milestone B projections
 
@@ -632,23 +685,17 @@ The read-side additions are additive local fields:
 
 ## Named cases
 
-The migration and CLI changes ship these cases. Fixtures are strict, typed
-`testdata` files; a case names the artifact it expects, not only a count. The
-store cases live in `internal/store/testdata/local_owner_claim_cases.yaml`.
+The store fixtures live in `internal/store/testdata/local_owner_claim_cases.yaml`
+and the CLI case in `cmd/peasant/testdata/user_command_cases.yaml`. Fixtures are
+strict, typed `testdata` files; a case names the artifact it expects, not only a
+count.
+
+Store fixture cases this record names:
 
 - `claim-never-touches-pulled-transcripts`
-- `owner-pulled-never-shows-local-holder`
 - `claim-reassign-other-account-retains-entries` (was
   `claim-unlink-and-reclaim-other-account`; it tests an all-or-nothing
   reassignment, not an unlink)
-- `auto-claim-session-first-seen-active`
-- `auto-claim-skips-forced-reprocess`
-- `auto-claim-skips-web-one-session-ingest`
-- `auto-claim-skips-rebuild-from-saved-pairs`
-- `auto-claim-skips-updated-unclaimed-session`
-- `auto-claim-skips-reindexed-sessions`
-- `auto-claim-skips-rebuilt-sessions`
-- `auto-claim-after-decline-covers-only-new-sessions`
 - `auto-claim-leaves-other-account-rows`
 - `auto-claim-leaves-other-account-annotations`
 - `auto-claim-after-reassign-back`
@@ -656,53 +703,79 @@ store cases live in `internal/store/testdata/local_owner_claim_cases.yaml`.
 - `auto-claim-reuses-newest-automatic`
 - `claim-default-nothing-to-move-appends-entry`
 - `claim-empty-store-appends-entry`
-- `owner-created-after-upgrade-from-v81`
-- `read-only-open-creates-no-owner`
-- `owner-file-mismatch-refused`
+
+CLI fixture cases this record names:
+
+- `claim-command-completes-prompt`
 - `user-claim-json-parity`
+
+Go test functions. These are test functions, not fixture cases:
+
+- `TestAutoClaimSessionFirstSeenActive`
+- `TestAutoClaimSkipsForcedReprocess`
+- `TestAutoClaimSkipsWebOneSessionIngest`
+- `TestAutoClaimSkipsRebuildFromSavedPairs`
+- `TestOwnerCreatedAfterUpgradeFromV81`
+- `TestReadOnlyOpenCreatesNoOwner`
+- `TestOwnerFileMismatchRefused`
+- `TestMigrationV83AddsLocalOwnerAndClaimLog`
+
+Milestone B, not this change:
+
+- `owner-pulled-never-shows-local-holder`
 
 Additional required proofs:
 
 - The four first-stored cases are pipeline-level tests, not pure-function unit
-  tests: `auto-claim-session-first-seen-active`,
-  `auto-claim-skips-forced-reprocess`, `auto-claim-skips-web-one-session-ingest`,
-  `auto-claim-skips-rebuild-from-saved-pairs`.
+  tests: `TestAutoClaimSessionFirstSeenActive`,
+  `TestAutoClaimSkipsForcedReprocess`,
+  `TestAutoClaimSkipsWebOneSessionIngest` and
+  `TestAutoClaimSkipsRebuildFromSavedPairs`.
 - Rebuild adoption: remove `peasant.db`, reopen the store, and assert the same
   local owner id and `createdAt` from `local-owner.json`.
 - Rebuild limit: after the same rebuild, assert the claim log is empty and every
   artifact pointer is `NULL`.
-- `TestMigrationV82AddsLocalOwnerAndClaimLog` proves that each of these fails: a
+- `TestMigrationV83AddsLocalOwnerAndClaimLog` proves that each of these fails: a
   second `local_owner` insert, `UPDATE local_owner`, `DELETE local_owner`,
   `INSERT OR REPLACE` into `owner_claims`, `UPDATE owner_claims`, and `DELETE
   owner_claims`.
-- The page read and the reuse lookup both report no temporary B-tree sort; a
-  query-plan assertion fails on `USE TEMP B-TREE`.
+- The page read, the older page and the reuse check all report no temporary
+  B-tree sort; a query-plan assertion fails on `USE TEMP B-TREE`.
 - Contract paging cases: `owner-status-final-older-page` (50 of 250, no cursor)
-  and `owner-status-full-last-page` (100 of 200, no cursor) must pass, while
-  `owner-status-cursor-on-short-page` and `owner-status-ascending-page` must
-  fail.
+  and `owner-status-full-last-page` (100 of 200, no cursor) must pass;
+  `owner-status-cursor-on-short-page`, `owner-status-cursor-not-last-entry`,
+  `owner-status-cursor-empty` and `claim-entry-empty-id` must fail. The contract
+  documentation says "newest first by insertion order", and
+  `owner-status-time-steps-back` must pass; the earlier
+  `owner-status-ascending-page` case is removed rather than turned around.
+- Contract ownership cases: must-pass `ownership-two-accounts` and
+  `ownership-signed-out`, and must-fail `ownership-partition-mismatch`.
 - Removing `owner_claim_id IS NULL` or the account filter from a claim must make
   a case fail.
 - Removing `FirstStored` in favour of `DiffNew` must fail
-  `auto-claim-session-first-seen-active` and
-  `auto-claim-skips-forced-reprocess`.
+  `TestAutoClaimSessionFirstSeenActive` and
+  `TestAutoClaimSkipsForcedReprocess`.
 - Removing strict reuse must fail `auto-claim-after-reassign-back` and
   `auto-claim-after-own-manual-claim`.
 - The `ClaimSource` parser rejects an unknown source and the set test asserts
   exact membership.
 - The claim path is measured on a synthetic large store and the margin is
   reported in the implementation PR.
-- schema#219 adds the owner-status and claim-entry fixtures, the prompt-state
-  enum cases, the must-pass/must-fail identity cases, and the requiredness and
-  error-status fixtures from its review.
+- The CLI case `claim-command-completes-prompt` proves a successful
+  `peasant user claim`, default or `--all`, leaves `user show` reporting
+  `completed`, and a later sign-in does not prompt.
+- schema#219 adds the owner-status and claim-entry fixtures, the ownership-count
+  fixtures, the prompt-state enum cases, the must-pass/must-fail identity cases,
+  and the requiredness and error-status fixtures from its review.
 
 ## Migration review account
 
 - The migration applies to a populated V81 fixture database, not a hand-written
   schema.
 - `baseline_schema.sql` is regenerated from the migration chain.
-- The exact-name schema catalog, migration-slot registry, predecessor pin and
-  hardcoded head-version assertions move to V82 in the same change.
+- The exact-name schema catalog, migration-slot registry, predecessor pin,
+  hardcoded head-version assertions and the parent-state trigger golden move to
+  V83 in the same change. Migration 82 stays unchanged.
 - The migration comment records that the claim FK joins the
   collective-observation scope cache and that a claimed scope row is permanent;
   claim code never deletes a scope row.
@@ -714,10 +787,13 @@ Additional required proofs:
 - Nothing must merge before this record. It is documentation only: it changes
   no code, contract or migration, and is safe to merge on its own.
 - `peasant-labs/peasant#951` waits for this record. It must not merge until this
-  revision lands. V82 is immutable once shipped, so a wrong automatic-claim rule
+  revision lands. V83 is immutable once shipped, so a wrong automatic-claim rule
   or DDL cannot be corrected forward-only.
-- `peasant-labs/schema#219` waits for this record. It must not merge until this
-  revision lands and it has moved to the version pair named under Versions.
+- `peasant-labs/schema#219` waits for this record and for
+  `peasant-labs/schema#282`, a `develop` test bug where two freeze tests fail on
+  a content branch with a surface ahead. schema#219 must not merge until both
+  land. It names no version pair: it regenerates the working documents and names
+  `local-api` and `types` in its title, and the release PR chooses the numbers.
 - Both implementation PRs are built from this record and each must address its
   own review and rebase before merge. The maintainers decide the merge order.
   The rulings here still govern them: if either lands first, it must match this
@@ -729,7 +805,7 @@ Additional required proofs:
 ## Out of scope
 
 - A per-artifact unlink, coverage table, or termination record. A termination
-  table is additive later; nothing in V82 prevents it.
+  table is additive later; nothing in V83 prevents it.
 - Comments on other people's transcripts.
 - Fork or continuation of another person's transcript.
 - Review requests and delegation chains.
