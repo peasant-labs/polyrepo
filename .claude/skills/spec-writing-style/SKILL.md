@@ -270,6 +270,7 @@ standard to match.
 | `examples/umbrella-local-identity-and-ownership.md` | Umbrella with concept map, two milestones as native sub-issues, vocabulary, guardrails, and an explicit out-of-scope list |
 | `examples/milestone-a-local-owner-identity.md` | Backend milestone: data shape, public interfaces and validation without an implementation plan |
 | `examples/milestone-b-owner-author-producer.md` | Dependent surface: wire-state check, provenance display, blocked-by edge instead of prose |
+| `examples/definition-of-done.md` | Human gate or integration point: one decision first, terms, ordered observable done items, must-pass / must-fail / out-of-scope cases, one closing question |
 
 Live links: https://github.com/peasant-labs/polyrepo/issues/71,
 https://github.com/peasant-labs/peasant/issues/890,
