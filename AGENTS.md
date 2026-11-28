@@ -157,8 +157,13 @@ point-in-time notes allowed are the dated digest at the end of this file.
 - **Worktree naming:** `<primary-repo>-<issue#>--<semantic-commit>--<descriptive-name>`, the
   *primary repo* being the one the change centers on; a cross-repo change reuses that one name
   across every participating repo's worktree.
-- **Landing:** squash the feature branch → `merge --no-ff` into the repo's default branch. After a PR
-  merges: sync the local default worktree (`git -C <repo>/develop pull`), run the repo's normal
+- **Changes land through the merge queue.** Never push to a default branch outside the queue,
+  never choose a version, and never create, move, or delete a release tag by hand. Load
+  `.claude/skills/release-automation/SKILL.md` only when the task needs it: writing or judging a
+  release-level PR title (`type(scope)[level]: subject`), cutting or debugging a release, editing
+  `CHANGELOG.md`, or changing release workflows.
+- **Landing:** enqueue the reviewed PR once its required checks pass; the queue squash-merges it
+  into the default branch. After a PR merges: sync the local default worktree (`git -C <repo>/develop pull`), run the repo's normal
   build from the freshly synced worktree before creating new feature worktrees from it (peasant:
   `make build`), remove the merged worktree, and delete its remote branch. Verify merges via
   `gh pr view <n> --json state,mergeCommit`, not a possibly-stale local ref.
