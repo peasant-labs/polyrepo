@@ -3,6 +3,9 @@
 .direnv/
 **/.direnv/
 
+# Local git worktrees of this repository.
+/worktrees/
+
 # The cloned repositories. One line per dir in repos.txt.
 # tests/gitignore.bats checks that every dir in repos.txt is listed here.
 /peasant/

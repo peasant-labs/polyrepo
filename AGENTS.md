@@ -22,11 +22,6 @@ point-in-time notes allowed are the dated digest at the end of this file.
   this file. The workspace-root `AGENTS.md` is the maintainer's personal setup and may diverge from
   this one; do not assume the two are byte-identical. Edit the real file you mean — writing through
   a symlink writes the target, and treating the two copies as mirrors duplicates sections.
-- **`.beads/`** — shared Beads task DB, prefix `plabs`; run `bd` from this root. Work runs the
-  *pasture* 12-phase epoch protocol (full reference: the `protocol` skill docs).
-- **Beads service boundary (hard rule): NEVER run `bd dolt start` or `bd dolt stop`.** If Beads
-  reports its Dolt service unavailable or needing intervention, stop Beads work and let the user
-  handle the service — no restarts, repairs, or lifecycle workarounds.
 - **`docs/engineering-tenets.md`** — how code is designed and written in every repo: typed
   defaults, closed sets, one owner per decision, contract ownership, no derivable state, generated
   output, versioned and provenanced derived data, boundaries that keep unknown input as unknown,
@@ -160,9 +155,9 @@ point-in-time notes allowed are the dated digest at the end of this file.
 ## Conventions
 
 - **Worktree naming:** `<primary-repo>-<issue#>--<semantic-commit>--<descriptive-name>`, the
-  *primary repo* being the one the change centers on; a cross-repo epoch reuses that one name
+  *primary repo* being the one the change centers on; a cross-repo change reuses that one name
   across every participating repo's worktree.
-- **Landing:** squash the epoch branch → `merge --no-ff` into the repo's default branch. After a PR
+- **Landing:** squash the feature branch → `merge --no-ff` into the repo's default branch. After a PR
   merges: sync the local default worktree (`git -C <repo>/develop pull`), run the repo's normal
   build from the freshly synced worktree before creating new feature worktrees from it (peasant:
   `make build`), remove the merged worktree, and delete its remote branch. Verify merges via
@@ -223,7 +218,7 @@ point-in-time notes allowed are the dated digest at the end of this file.
   is fine after a rebase: rebases are expected in a stack, and the branch is not shared.
 
 - **Literal Markdown in shell commands:** protect Markdown passed through a shell (`gh issue
-  comment`, `bd comments add`) from expansion — a single-quoted argument or safely quoted file
+  comment`, `gh pr comment`) from expansion — a single-quoted argument or safely quoted file
   input; never unquoted backticks/`$`/globs. Verify the published comment if the command reports
   shell errors.
 - **Structured syntax-highlighting output only (hard security boundary):** never call Shiki's
@@ -263,7 +258,7 @@ point-in-time notes allowed are the dated digest at the end of this file.
   equivalents before pushing, and push once per change rather than iterating through full CI runs.
   (For scale: a village PR push runs four jobs including a ~5-minute PostgreSQL+MinIO aggregate; a
   schema push runs `make check` (~7 minutes) plus the contract gates.)
-- **Shipped-artifact hygiene (worker-prevented):** no internal task taxonomy — Beads IDs,
+- **Shipped-artifact hygiene (worker-prevented):** no internal task taxonomy — tracker task IDs,
   slice/leaf-task names, phase or epic codenames — in shipped code, comments, docs, or commit
   messages; describe everything by substance. Self-grep the changed files for taxonomy tokens and
   scrub any hit before reporting work complete (`.tb-*` CSS selectors are real DOM names, not
@@ -449,7 +444,7 @@ The user is NEVER the backstop for a repeat finding or a design-system violation
   `<BrandMark>`, all-lowercase UI chrome (never lowercased user content), tabular numbers on
   counts/durations, radius 0, tokens only, amber as a scarce accent, two WCAG-AA themes, 16px body
   floor / mono-14 chrome, neuroinclusive defaults, no AI-slop.
-- **Every user eyeball/UAT finding is recorded VERBATIM in beads and carried forward as a standing
+- **Every user eyeball/UAT finding is recorded VERBATIM on its issue or PR and carried forward as a standing
   regression checklist;** every re-review walks the ENTIRE prior checklist against the CURRENT
   build — reviewing a slice only against its own fix-spec, in isolation, is how repeats slip.
 - **Never work around a gate instead of fixing the finding, and never trust a mount-only gate.**
@@ -462,33 +457,6 @@ The user is NEVER the backstop for a repeat finding or a design-system violation
 - **Unconsolidated slices are invisible to a body-only audit:** confirm every intended slice
   actually landed on the integration branch and is present in the built artifact (grep the DOM for
   marker classes, check route/Navbar wiring) — "reviewers accepted the body" ≠ "the app ships it."
-
-## Epoch execution model (local overrides)
-
-The `protocol` skill docs own the full 12-phase reference; this is how THIS workspace runs it:
-
-- **No shell-launched agents (hard rule):** never invoke `opencode`, `opencode --standalone`,
-  `aura-swarm`, or any other agent/Task CLI from a shell to create or coordinate subagents. Agents
-  must be spawned only through the host harness's subagent tool. If an agent cannot spawn a nested
-  subagent, it must not emulate nesting in a shell; it returns control to the parent, which spawns
-  the required agent through the harness. This preserves the configured model, tool surface,
-  session context, and review provenance.
-- **OpenCode subagents:** `worker-mini` for mini-model implementation fixes and `reviewer` for
-  review waves; their prompts start with `/worker` / `/reviewer`. All three reviewers in one wave
-  use the SAME agent — `reviewer-mini-deepseek` — one per lens; never mix reviewer agents or
-  models within a wave. No `aura-swarm` when the user explicitly asks for subagents.
-- **Implementation runs as parallel slices** — decompose for maximum concurrency; slices MAY
-  overlap in files as long as they touch semantically/functionally distinct parts. **One isolated
-  worktree per worker**, branched off the integration branch. **Merge conflicts are the
-  orchestrator's job**, not the workers'; ambiguous design choices go to the user.
-- **Reviewers spin up fresh per review wave** (continuity lives in the Beads records + the
-  standing checklist, not a live agent). Plan review needs all three axes to ACCEPT. Code review
-  gate: **merge at ZERO BLOCKERS** — IMPORTANT/MINOR findings route to follow-ups instead of
-  blocking (velocity override, user ruling 2026-08-05).
-- **Proposal numbering restarts per epoch** (PROPOSAL-1, SLICE-1, …); revisions increment within
-  the epoch.
-- **Review completed slices in ONE coordinated wave**, not piecemeal — batch the dispatch over all
-  completed slices while preserving per-slice verdicts and severity trees.
 
 ## Product invariants (summaries — full detail in `peasant/develop/AGENTS.md`)
 
@@ -569,5 +537,5 @@ surface inventory, thresholds, and product meaning.
   checklist.
 - The visual-harness scripts remain per-surface/per-repo duplicates — no shared toolkit yet.
 
-*(Ephemeral beads task IDs for followups are not checked in — they live in the gitignored root
+*(Ephemeral tracker task IDs for followups are not checked in — they live in the gitignored root
 `.agents.local/` sidecar.)*
