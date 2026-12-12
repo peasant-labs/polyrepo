@@ -56,8 +56,11 @@ latency per content GET. Medians over 3 repetitions:
   Maximum vs default: only **11.3%** less — diminishing returns; most of the
   win is already captured at the default.
 - Request count is invariant: exactly one content GET per transcript in
-  every mode. The seeded corpus blobs are identical across modes, so bytes
-  are invariant by construction in this corpus.
+  every mode. Bytes are not instrumented by the test; the seeded corpus
+  blobs are identical across modes, so bytes are invariant by construction
+  in this corpus (hundreds of bytes per blob). Per-mode wall ranges over
+  the 3 repetitions: serial 2.070–2.303 s, default 1.028–1.084 s, maximum
+  0.947–0.976 s.
 - This run differs from the numbers first reported with the parallel-reads
   change (serial 3.487 s, default 1.150 s, maximum 1.042 s, peak 5 at
   maximum): the serial baseline is faster here, so the serial-relative
@@ -84,12 +87,17 @@ The synthetic test proves the schedule, not production overhead share:
 - The 60 ms is an injected sleep in a loopback test double, not a measured
   round-trip time to Village, and the double performs no authorization,
   decryption, or object-store read.
-- The corpus blobs are hundreds of bytes each, far below typical real
-  transcript sizes, so transfer and decryption time are not represented.
+- The corpus blobs are hundreds of bytes each, far below the sizes the
+  128 MiB served-blob cap contemplates (no production size distribution was
+  measured), so transfer and decryption time are not represented.
+- The corpus is N=12 — one listing page, far below the threshold's N≥100 —
+  so the waves formula at N≥100 is extrapolated, not measured at scale.
 - Injected latency explains only 34.6% (serial), 16.7% (default), and 12.5%
-  (maximum) of observed wall. The residual — store open, listing, per-item
-  local pipeline and writes, race-detector overhead — dominates, and none
-  of it is round-trip overhead a batch endpoint could remove.
+  (maximum) of observed wall. The residual is not decomposed by this test;
+  it is predominantly local work (store open, listing, per-item local
+  pipeline and writes, race-detector overhead) that a batch endpoint
+  cannot remove, and no material part of it is shown to be round-trip
+  overhead a batch endpoint could remove.
 
 So the two quantities the threshold needs — production round-trip time and
 production per-item server time — remain unmeasured. The sensitivity bound
@@ -108,10 +116,11 @@ waves                    = ceil(N/c)
 parallel wall (model)    = waves × (RTT + W)
 batch wall (model)       ≈ RTT + waves × W   (server keeps c-way parallelism)
 max saving % (optimistic) = RTT / (RTT + W)
+realistic saving %          = (waves-1) × RTT / (waves × (RTT + W))
 ```
 
-Optimistic saving % at selected RTT and W (independent of N; one remaining
-batch round trip lowers small-N values further):
+Optimistic saving % at selected RTT and W (independent of N; the realistic
+formula keeps one batch round trip):
 
 | Per-item work W | RTT 20 ms | RTT 50 ms | RTT 100 ms | RTT 200 ms |
 |---|---|---|---|---|
@@ -120,11 +129,16 @@ batch round trip lowers small-N values further):
 | 250 ms | 7.4% | 16.7% | 28.6% | 44.4% |
 | 500 ms | 3.8% | 9.1% | 16.7% | 28.6% |
 
-Reading: the 25% bar is cleared only in the high-RTT / small-item corner
-(RTT ≳ 50 ms with W ≲ 120 ms, or RTT ≳ 100 ms with W ≲ 250 ms). It fails at
-low RTT (loopback/LAN), and fails whenever per-item work is a few hundred
-milliseconds — plausible once real transcript bytes, object-store reads,
-and decryption are included. Two further caveats only lower the saving: a
+Reading: optimistic saving ≥25% exactly when W ≤ 3·RTT. With one batch
+round trip remaining, the saving at c=4 is `(waves−1)/waves × RTT/(RTT+W)`
+— a factor of 24/25 at N=100 — so ≥25% then requires W ≤ 2.84·RTT at N=100
+(W ≤ 2.98·RTT at N=1000). The table therefore clears the bar from
+W=60 ms/RTT=20 ms (25.0% optimistic, but 24.0% realistic at N=100 — fails)
+through W=500 ms/RTT=200 ms (28.6% optimistic, 27.4% realistic — clears),
+and fails where RTT is small relative to per-item work. It fails at
+loopback/LAN round trips at any tabulated W, and at large W relative to
+RTT — plausible once real transcript bytes, object-store reads, and
+decryption are included. Two further caveats only lower the saving: a
 batch handler that processed items serially on one request would destroy
 the client's parallelism and could be slower than parallel GETs; and fixed
 per-pull client costs (absent from the model) dilute the percentage,
@@ -148,11 +162,13 @@ at `village/backend/internal/router/router.go:285`):
   `:150`, `:154`, `:158-161`), boundary validation, and withheld-owner
   rewriting where applicable (`pull.go:424-452`). Batching amortizes only
   request framing, one authentication pass, and one negotiation check.
-- Parallel GETs already overlap round trips: the client forces HTTP/2
-  (`peasant/internal/village/client.go:172`), the connection pool caps
-  connections rather than HTTP/2 streams, and the bulk pull sizes the pool
-  to `max(5, concurrency)` (`peasant/cmd/peasant/cmd_village_pull.go:63-66`).
-  At the default concurrency of 4 the pool never throttles the workers.
+- Parallel GETs already overlap round trips: the client attempts HTTP/2
+  (`ForceAttemptHTTP2`, `peasant/internal/village/client.go:172`; whether
+  the deployed Village front negotiates it was not verified from these
+  checkouts), the connection pool caps connections rather than HTTP/2
+  streams, and independently of multiplexing the bulk pull sizes the pool
+  to `max(5, concurrency)` (`peasant/cmd/peasant/cmd_village_pull.go:63-66`),
+  so at the default concurrency of 4 the pool never throttles the workers.
 - The skip-gate already batches the currency question in one request and
   removes unchanged transcripts before any content read
   (`schema/pull_skip_gate.go:39-47`); it saves nothing on a cold pull, which
@@ -183,6 +199,10 @@ Any future batch design remains bound by:
 - Per-item ETag/304 and withheld-owner semantics preserved or explicitly
   redesigned in the contract, and error/cancellation behavior at least as
   good as today's isolated per-transcript failures.
+- **Progressive adoption with per-transcript fallback**: the client
+  negotiates the batch operation and falls back to the singular
+  per-transcript GET (for old servers, omitted ids, and any item the batch
+  does not serve); batching is an adoption path, never a replacement.
 
 ## What would reopen this
 
@@ -195,8 +215,11 @@ of:
 3. The transcript size distribution and the N distribution for cold bulk
    pulls (the skip-gate already removes unchanged reads on warm pulls).
 4. The projected saving at default concurrency 4 and N ≥ 100 meeting the
-   ≥ 25% threshold above, with the server preserving at least client-side
-   parallelism inside the batch handler.
+   ≥ 25% threshold above, computed with the realistic formula
+   `(waves−1)·RTT / (waves·(RTT+W))` at median RTT and median W (both
+   median and p95 pairings reported; the median pairing governs), fixed
+   per-pull client costs in the denominator, and the server preserving at
+   least client-side parallelism inside the batch handler.
 
 Until then, `--concurrency` (default 4, maximum 8, serial at 1) is the
 supported lever for cold-pull wall time, and it needs no contract change.
