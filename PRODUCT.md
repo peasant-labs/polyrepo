@@ -8,7 +8,7 @@ web
 
 ## Users
 
-- **Primary: the publishing developer.** They work with an AI coding agent on their own machine, mostly Claude Code, and also OpenCode, Cursor, Codex, and Gemini CLI. They want the session behind a change to be reviewable. From inside the agent session they run `/peasant` to open that session locally, review it, publish it (or update it) to one or more collectives, and open a pull request that links it.
+- **Primary: the publishing developer.** They work with an AI coding agent on their own machine, mostly Claude Code, and also OpenCode, Cursor, Codex, and Gemini CLI. They want the session behind a change to be reviewable. From inside the agent session they run `/peasant` to open that session locally, review it, publish it (or update it), privately or to one or more collectives, and open a pull request that links it.
 - **Secondary: the pull-request reviewer.** They arrive from a GitHub pull request, through its `peasant / prompts` check or comment, and read on village the transcripts that produced the change.
 - **Secondary: the collective owner.** They set up a collective for a whole company or for one team, with members, roles, and linked repositories and orgs, so that publishing and PR linking work without further setup.
 - **Also: commons readers.** They browse public transcripts on village.
@@ -17,7 +17,7 @@ web
 
 Peasant-labs turns private AI coding sessions into reviewable transcripts that are tied to Git history.
 
-- **Peasant** is open source and local first. It records and indexes agent sessions, connects them to repositories and commits, and redacts sensitive content. It serves a local web view.
+- **Peasant** is open source and local first. It indexes the sessions your harness saves, connects them to repositories and commits, and redacts sensitive content. It serves a local web view.
 - **Village** is the hosted service. It stores published transcripts, enforces access per collective, and links transcripts to the pull requests whose changes they produced.
 
 Success means two things:
@@ -49,7 +49,10 @@ Peasant-labs shows the agent session that produced a code change, matched to the
 ## Capabilities and Constraints
 
 - **Terminology.**
-  - A local recording is a *session*; a published copy is a *transcript*.
+  - A session on this computer is a *session*; a published copy is a *transcript*.
+  - Claude Code, Codex, Cursor, OpenCode and Gemini CLI are *harnesses*, never "agents", in everything a user reads.
+  - Sessions are *indexed*, never "recorded".
+  - The hosted service is called *peasant online* in the product. The CLI commands keep `village`.
   - The one outward action is **publish**, which becomes **update** once a session has been published. These replace share, contribute, push, and submit in the UI.
   - A group on village is a *collective*.
 - **Consent.** Nothing leaves the machine until the developer publishes. `/share` stays the canonical publish route, and there is no alternate `/push` route.
@@ -58,7 +61,8 @@ Peasant-labs shows the agent session that produced a code change, matched to the
   - `standard` is the only level offered.
   - Unknown categories fail closed.
 - **Visibility.** A transcript is private, shared with collectives, or public.
-- **Audience for this overhaul: collectives only.** Publishing from the local web shares a transcript with the collectives the developer picks. The public commons is hidden in the UI, not deleted.
+- **Publishing needs no collective.** The developer picks any number of collectives, including none. With none, only they can read the transcript until they add one. A first publish is never public by default, and nothing in the product pushes people to join a collective. The public commons is hidden in the UI, not deleted.
+- **One accent.** Amber marks what is selected, active, primary or in progress. White is text, never an accent. The terminal import's progress bar is the one exception.
 - **Publishing works like sharing a document.** Publish and update open one popup that shows what leaves the machine (the redaction check) and who can read it (the collectives). An update keeps the audience the transcript already has unless the developer changes it there. Removing a collective revokes its members' access.
 - **Licenses.** Only `CC0-1.0`, `CC-BY-4.0`, and `CC-BY-SA-4.0` are offered, and a granted license cannot be revoked. A license is asked for only when something becomes public, so the collectives-only flow does not ask for one.
 - **PR linking.**
