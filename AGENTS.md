@@ -299,14 +299,14 @@ point-in-time notes allowed are the dated digest at the end of this file.
   into the gear. A settings page's own sections live in `SettingsNav` / `SettingsLayout` in the
   page body. Below 768px the same nav is a drawer.
 - **`LOCAL_APP_SECTIONS` is the local app's route registry, not the online app's nav.** It lives
-  in fairtrade `src/ui/inuse/InUseShell.jsx`, each entry `{ id, label, inNav }`: `home` and
-  `settings` are `inNav`; `village` (label `online`), `analytics`, `changes`, and `map` (label
-  `code map`) keep their ids and are reachable by route only. `GRAPH_APP_SECTIONS` is a deprecated
+  in fairtrade `src/ui/inuse/InUseShell.jsx`, each entry `{ id, label, inNav }`: `home`,
+  `analytics` (label `metrics`), and `settings` are `inNav`; `village` (label `online`), `changes`,
+  and `map` (label `code map`) keep their ids and are reachable by route only. `GRAPH_APP_SECTIONS` is a deprecated
   alias that keeps the earlier three-entry value. Peasant derives its routes from the registry
   (`web/src/lib/nav/sections.ts`) and throws on a section id it does not know. Peasant's mounted
   `LocalSidebar` links only the `inNav` sections, and fairtrade turns `settings` into the gear, so
-  the sidebar's page list is `home`; search, docs, and `collectives ↗` are shortcuts. Route-only
-  sections and `/share` appear in neither the sidebar nor the command palette, and `/review` is
+  the sidebar's page list is `home` and `metrics`; search, docs, and `collectives ↗` are shortcuts.
+  Route-only sections and `/share` appear in neither the sidebar nor the command palette, and `/review` is
   still the `changes` route. Village does not import the registry: its signed-in sidebar is
   host-owned (`home`, `discover`, `pull requests`, `collectives`, plus the settings gear). A change
   to the registry or the sidebar order is ratified in fairtrade first.
